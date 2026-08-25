@@ -4,5 +4,9 @@ _metadata/
 .gemini/
 *.zip
 
+# Block npm and yarn lockfiles (pnpm only)
+package-lock.json
+yarn.lock
+
 # Local AI session context — NOT tracked
 .dev/
