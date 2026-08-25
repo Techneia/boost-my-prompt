@@ -4,11 +4,70 @@ let isExtensionEnabled = true;
 const DEFAULT_SITE_CONFIGS = {
     'chatgpt.com': [
         {
-            inputSelector: '#prompt-textarea',
-            buttonContainerSelector: '[data-testid="send-button"]'
+            inputSelector: '#prompt-textarea, div[contenteditable="true"]#prompt-textarea, textarea[data-id]',
+            buttonContainerSelector: '[data-testid="send-button"], button[data-testid="fruitjuice-send-button"], button[aria-label*="Send"], button[aria-label*="Enviar"]'
+        }
+    ],
+    'claude.ai': [
+        {
+            inputSelector: 'div.ProseMirror[contenteditable="true"], div[contenteditable="true"]',
+            buttonContainerSelector: 'button[aria-label*="Send"], button[aria-label*="send"], button:has(svg)'
+        }
+    ],
+    'gemini.google.com': [
+        {
+            inputSelector: 'rich-textarea div[contenteditable="true"], div.ql-editor[contenteditable="true"], textarea',
+            buttonContainerSelector: 'button.send-button, [aria-label*="Enviar"], [aria-label*="Send"], button[mat-icon-button]'
+        }
+    ],
+    'aistudio.google.com': [
+        {
+            inputSelector: 'textarea, ms-text-chunk textarea, div[contenteditable="true"]',
+            buttonContainerSelector: 'button[aria-label*="Run"], button.run-button'
+        }
+    ],
+    'grok.com': [
+        {
+            inputSelector: 'textarea, div[contenteditable="true"]',
+            buttonContainerSelector: 'button[type="submit"], button[aria-label*="Send"], button[aria-label*="Enviar"]'
+        }
+    ],
+    'chat.mistral.ai': [
+        {
+            inputSelector: 'textarea, div[contenteditable="true"]',
+            buttonContainerSelector: 'button[type="submit"], button[aria-label*="Send"], button[aria-label*="Enviar"]'
+        }
+    ],
+    'lumo.proton.me': [
+        {
+            inputSelector: 'textarea, div[contenteditable="true"]',
+            buttonContainerSelector: 'button[type="submit"], button[aria-label*="Send"]'
+        }
+    ],
+    'lovable.dev': [
+        {
+            inputSelector: 'textarea, [contenteditable="true"]',
+            buttonContainerSelector: 'button[type="submit"], button[aria-label*="Send"]'
+        }
+    ],
+    'replit.com': [
+        {
+            inputSelector: 'textarea, [contenteditable="true"]',
+            buttonContainerSelector: 'button[type="submit"], button[aria-label*="Send"]'
         }
     ]
 };
+
+function getDomainDefaultConfigs() {
+    const host = window.location.hostname;
+    if (DEFAULT_SITE_CONFIGS[host]) return DEFAULT_SITE_CONFIGS[host];
+    for (const [domain, configs] of Object.entries(DEFAULT_SITE_CONFIGS)) {
+        if (host === domain || host.endsWith('.' + domain) || host.includes(domain)) {
+            return configs;
+        }
+    }
+    return null;
+}
 
 chrome.storage.local.get({ savedSites: {}, enabled: true }, (items) => {
     isExtensionEnabled = items.enabled;
@@ -16,7 +75,7 @@ chrome.storage.local.get({ savedSites: {}, enabled: true }, (items) => {
     
     // Fallback a configuración integrada de fábrica si el usuario no tiene reglas manuales aquí
     if (!configData || (Array.isArray(configData) && configData.length === 0)) {
-        configData = DEFAULT_SITE_CONFIGS[window.location.hostname] || null;
+        configData = getDomainDefaultConfigs();
     }
 
     if (configData) {
@@ -199,9 +258,278 @@ let currentStopWrapper = null;
 let currentCompressWrapper = null;
 let currentWandButton = null;
 let currentStopButton = null;
+let currentThinkingBubble = null;
+let currentThinkingSpinner = null;
+let currentThinkingText = null;
 
 let activeRequestId = 0;
 let isRequestAborted = false;
+
+// --- CLI-style Animated Thinking Phrases (125+ creative, witty & agentic prompts) ---
+const AGENT_THINKING_PHRASES = [
+    // 🧠 Neuronas & Modelos
+    "Reorganizando sinapsis cuánticas...",
+    "Desempolvando adjetivos de alta gama...",
+    "Negociando con la musa digital...",
+    "Traduciendo intenciones a hiper-precisión...",
+    "Consultando el oráculo de parámetros...",
+    "Eliminando ambigüedad y ruido cósmico...",
+    "Calibrando la varita mágica...",
+    "Invocando sabiduría de silicio...",
+    "Optimizando la arquitectura del pensamiento...",
+    "Entrenando a los duendecillos del prompt...",
+    "Evitando alucinaciones cuánticas...",
+    "Alineando vectores semánticos...",
+    "Cocinando una respuesta cinco estrellas...",
+    "Inyectando claridad cristalina...",
+    "Destilando ingenio en estado puro...",
+    "Puliendo la prosa a nivel maestro...",
+    "Sintonizando frecuencias neuronales...",
+    "Compilando genialidad...",
+    "Sobornando a los pesos del modelo...",
+    "Optimizando la temperatura creativa...",
+    "Despertando a las capas ocultas...",
+    "Buscando inspiración en el espacio latente...",
+    "Descargando neuronas adicionales...",
+    "Comprobando la coherencia semántica...",
+    "Ajustando hiperparámetros del ingenio...",
+    "Desenredando tokens rebeldes...",
+    "Alimentando a los transformers con café...",
+    "Evitando bucles de sobrepensamiento...",
+    "Afinando el gradiente de genialidad...",
+    "Extrayendo sabiduría de 175B parámetros...",
+    "Cargando matriz de lucidez...",
+    "Sincronizando el hemisferio digital...",
+    "Encendiendo las GPUs de la imaginación...",
+    "Filtrando clichés y respuestas genéricas...",
+    "Maximizando el IQ del prompt...",
+    "Conectando cables cuánticos...",
+    "Reescribiendo la realidad en markdown...",
+    "Explorando dimensiones ocultas del texto...",
+    "Calculando la masa crítica de creatividad...",
+    "Desfragmentando la nube de ideas...",
+
+    // 💻 Programación & Geek Humor
+    "Compilando ideas sin advertencias...",
+    "Casteando texto básico a nivel pro...",
+    "Haciendo git commit a la inspiración...",
+    "Resolviendo merge conflicts mentales...",
+    "Optimizando queries a la creatividad...",
+    "Borrando console.log de la mente...",
+    "Instalando dependencias de elocuencia...",
+    "Ejecutando pnpm add genialidad...",
+    "Refactorizando la intención original...",
+    "Evitando NullPointer en las ideas...",
+    "Limpiando la caché de pensamientos...",
+    "Pasando tests unitarios de estilo...",
+    "Elevando privilegios a sudo prompt...",
+    "Desplegando magia a producción...",
+    "Verificando el checksum del contexto...",
+    "Poniendo las ideas en Docker containers...",
+    "Acelerando con multithreading mental...",
+    "Haciendo un fetch a la iluminación...",
+    "Resolviendo promesas de calidad...",
+    "Minimizando la latencia del ingenio...",
+    "Eliminando fugas de memoria creativa...",
+    "Aplicando debounce a la indecisión...",
+    "Renderizando ideas a 120 FPS...",
+    "Configurando webhooks con la brillantez...",
+    "Indexando el mapa conceptual...",
+
+    // ✨ Magia, Alquimia & Varita
+    "Batiendo poción de coherencia...",
+    "Canalizando maná sintético...",
+    "Consultando el grimorio de los prompts...",
+    "Pulimentando la punta de la varita...",
+    "Lanzando hechizo de clarividencia...",
+    "Destilando esencia de brillantez...",
+    "Transmutando texto simple en oro puro...",
+    "Encendiendo las runas del lenguaje...",
+    "Alineando planetas y algoritmos...",
+    "Invocando al dios de la sintaxis...",
+    "Encantando los signos de puntuación...",
+    "Mezclando lógica y hechicería...",
+    "Dibujando el círculo de transmutación...",
+    "Recargando cristales de precisión...",
+    "Sintonizando la frecuencia mágica...",
+    "Desbloqueando el arcano mayor...",
+    "Disolviendo dudas en éter...",
+    "Activando el aura de productividad...",
+    "Esparciendo polvo de hadas digital...",
+    "Desatando el potencial oculto...",
+
+    // ✍️ Retórica & Redacción Premium
+    "Eligiendo las palabras más elegantes...",
+    "Afilando metáforas afiladas...",
+    "Estructurando argumentos sólidos...",
+    "Borrando redundancias innecesarias...",
+    "Elevando el tono profesional...",
+    "Añadiendo una pizca de persuasión...",
+    "Esculpiendo el párrafo perfecto...",
+    "Buscando sinónimos deslumbrantes...",
+    "Bordando la prosa con maestría...",
+    "Eliminando palabras de relleno...",
+    "Subiendo el nivel de sofisticación...",
+    "Añadiendo contexto quirúrgico...",
+    "Puliendo la estructura retórica...",
+    "Dando forma a la idea maestra...",
+    "Organizando la jerarquía visual...",
+    "Tejiendo coherencia discursiva...",
+    "Subrayando los puntos clave...",
+    "Convirtiendo borradores en obras de arte...",
+    "Ajustando el ritmo de lectura...",
+    "Añadiendo impacto a cada frase...",
+
+    // 🚀 Sci-Fi & Agentes del Futuro
+    "Teletransportando datos interdimensionales...",
+    "Entrevistando a un clon digital...",
+    "Viajando al futuro para traer la respuesta...",
+    "Desviando energía al motor de curvatura...",
+    "Comprobando la matriz del continuo...",
+    "Calculando probabilidades con precisión...",
+    "Escaneando el ciberespacio por ideas...",
+    "Hackeando el bloqueo del escritor...",
+    "Calibrando el condensador de flujo...",
+    "Navegando el hiperespacio textual...",
+    "Conversando con satélites distantes...",
+    "Sintetizando luz estelar en palabras...",
+    "Monitoreando señales cósmicas...",
+    "Ajustando el compensador de Heisen-prompt...",
+    "Generando gravedad semántica...",
+    "Descifrando frecuencias alienígenas...",
+    "Cargando el cañón de ideas...",
+    "Estabilizando el vórtice de datos...",
+
+    // 😄 Ingenio & Simpatía
+    "Poniéndole ruedas a tus ideas...",
+    "Buscando las gafas de pensar...",
+    "Dándole una vuelta de tuerca al asunto...",
+    "Sacándole brillo a la redacción...",
+    "Amasando la masa de la creatividad...",
+    "Bebiendo un sorbo de café virtual...",
+    "Poniéndose el esmoquin de redactar...",
+    "Atando los cabos sueltos del prompt...",
+    "Echándole leña al fuego neuronal...",
+    "Pintando el lienzo con palabras...",
+    "Ajustándose la corbata cuántica...",
+    "Desenvolviendo el paquete de ideas...",
+    "Midiendo dos veces, cortando una...",
+    "Colocando la cereza en el pastel...",
+    "Casi listo, afinando el último detalle..."
+];
+
+const CLI_SPINNERS = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+let spinnerFrameIndex = 0;
+let spinnerInterval = null;
+let phraseInterval = null;
+let lastSelectedPhrase = null;
+
+function getRandomPhrase() {
+    if (!AGENT_THINKING_PHRASES || AGENT_THINKING_PHRASES.length === 0) return "Pensando...";
+    let chosen = null;
+    do {
+        const randomIndex = Math.floor(Math.random() * AGENT_THINKING_PHRASES.length);
+        chosen = AGENT_THINKING_PHRASES[randomIndex];
+    } while (chosen === lastSelectedPhrase && AGENT_THINKING_PHRASES.length > 1);
+
+    lastSelectedPhrase = chosen;
+    return chosen;
+}
+
+function positionThinkingBubble() {
+    if (!currentThinkingBubble) return;
+
+    // Ensure it is mounted directly in document.body to prevent parent clipping / overflow:hidden
+    if (currentThinkingBubble.parentElement !== document.body) {
+        document.body.appendChild(currentThinkingBubble);
+    }
+
+    let targetEl = currentWandWrapper || currentMasterContainer;
+    if (!targetEl || !targetEl.isConnected) {
+        targetEl = document.querySelector('.boost-my-prompt-wand-wrapper') || document.querySelector('.boost-my-prompt-master-container');
+    }
+
+    if (!targetEl) return;
+
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+
+    // Get bubble dimensions
+    const bubbleRect = currentThinkingBubble.getBoundingClientRect();
+    const bubbleWidth = bubbleRect.width || 220;
+    const bubbleHeight = bubbleRect.height || 36;
+
+    // Place floating right above the wand button
+    let top = rect.top - bubbleHeight - 10;
+    let left = rect.right - bubbleWidth;
+
+    // Boundary protections for viewport
+    if (top < 10) {
+        // If not enough room on top, place below the wand
+        top = rect.bottom + 10;
+    }
+    if (left < 10) left = 10;
+    if (left + bubbleWidth > window.innerWidth - 10) {
+        left = window.innerWidth - bubbleWidth - 10;
+    }
+
+    currentThinkingBubble.style.top = `${Math.round(top)}px`;
+    currentThinkingBubble.style.left = `${Math.round(left)}px`;
+}
+
+function startThinkingAnimation() {
+    if (!currentThinkingBubble || !currentThinkingSpinner || !currentThinkingText) return;
+
+    // Mount to body and position on top of everything
+    if (currentThinkingBubble.parentElement !== document.body) {
+        document.body.appendChild(currentThinkingBubble);
+    }
+
+    spinnerFrameIndex = Math.floor(Math.random() * CLI_SPINNERS.length);
+
+    currentThinkingSpinner.textContent = CLI_SPINNERS[spinnerFrameIndex];
+    currentThinkingText.textContent = getRandomPhrase();
+    currentThinkingText.classList.remove('fade-out');
+
+    currentThinkingBubble.classList.add('visible');
+    positionThinkingBubble();
+
+    // Spinner glyph animation (~80ms)
+    if (spinnerInterval) clearInterval(spinnerInterval);
+    spinnerInterval = setInterval(() => {
+        spinnerFrameIndex = (spinnerFrameIndex + 1) % CLI_SPINNERS.length;
+        if (currentThinkingSpinner) {
+            currentThinkingSpinner.textContent = CLI_SPINNERS[spinnerFrameIndex];
+        }
+    }, 80);
+
+    // Phrase rotation animation (~3500ms) with random selection and crossfade
+    if (phraseInterval) clearInterval(phraseInterval);
+    phraseInterval = setInterval(() => {
+        if (!currentThinkingText) return;
+        currentThinkingText.classList.add('fade-out');
+        setTimeout(() => {
+            if (!currentThinkingText) return;
+            currentThinkingText.textContent = getRandomPhrase();
+            currentThinkingText.classList.remove('fade-out');
+            positionThinkingBubble();
+        }, 220);
+    }, 3500);
+}
+
+function stopThinkingAnimation() {
+    if (spinnerInterval) {
+        clearInterval(spinnerInterval);
+        spinnerInterval = null;
+    }
+    if (phraseInterval) {
+        clearInterval(phraseInterval);
+        phraseInterval = null;
+    }
+    if (currentThinkingBubble) {
+        currentThinkingBubble.classList.remove('visible');
+    }
+}
 
 // --- Progress state ---
 let progressInterval = null;
@@ -237,6 +565,7 @@ function handleStopClick(e) {
     isRequestAborted = true;
     activeRequestId++;
     cancelProgress();
+    stopThinkingAnimation();
     if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
     hideStopButton();
     showToast("Generación detenida ⏹️", 3000);
@@ -292,6 +621,7 @@ function startProgress() {
     if (pctLabel) pctLabel.classList.add('active');
 
     setRingProgress(0);
+    startThinkingAnimation();
 
     progressInterval = setInterval(() => {
         const elapsed = Date.now() - progressStartTime;
@@ -305,6 +635,8 @@ function completeProgress(callback) {
         clearInterval(progressInterval);
         progressInterval = null;
     }
+
+    stopThinkingAnimation();
 
     // Animate to 100%
     setRingProgress(100);
@@ -328,6 +660,7 @@ function cancelProgress() {
         clearInterval(progressInterval);
         progressInterval = null;
     }
+    stopThinkingAnimation();
     if (progressRingSvg) {
         progressRingSvg.classList.remove('active', 'complete');
     }
@@ -452,6 +785,29 @@ function createWandButton() {
     compressWrapper.appendChild(compressBtn);
     currentCompressWrapper = compressWrapper;
 
+    // Thinking Bubble (Mounted to body to prevent container clipping)
+    let thinkingBubble = document.querySelector('.boost-my-prompt-thinking-bubble');
+    if (!thinkingBubble) {
+        thinkingBubble = document.createElement('div');
+        thinkingBubble.className = 'boost-my-prompt-thinking-bubble';
+
+        const spinnerSpan = document.createElement('span');
+        spinnerSpan.className = 'thinking-spinner';
+        spinnerSpan.textContent = '⠋';
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'thinking-text';
+        textSpan.textContent = 'Pensando...';
+
+        thinkingBubble.appendChild(spinnerSpan);
+        thinkingBubble.appendChild(textSpan);
+        document.body.appendChild(thinkingBubble);
+    }
+
+    currentThinkingBubble = thinkingBubble;
+    currentThinkingSpinner = thinkingBubble.querySelector('.thinking-spinner');
+    currentThinkingText = thinkingBubble.querySelector('.thinking-text');
+
     masterContainer.appendChild(wandWrapper);
     masterContainer.appendChild(stopWrapper);
     masterContainer.appendChild(compressWrapper);
@@ -523,50 +879,112 @@ function setTextToInput(baseElement, text) {
     }
 }
 
-// ========== Main Handler ==========
+function resolveInputTarget() {
+    let inputArea = null;
 
-async function handleWandClick() {
-    if (activeConfigs.length === 0) return;
+    // 1. Intentar con las configuraciones activas del sitio
+    if (activeConfigs && activeConfigs.length > 0) {
+        for (const config of activeConfigs) {
+            try {
+                if (config && config.inputSelector) {
+                    const el = getVisibleElement(config.inputSelector);
+                    if (el) {
+                        inputArea = findActualInput(el);
+                        if (inputArea) return inputArea;
+                    }
+                }
+            } catch (e) {}
+        }
+    }
 
-    let rawInputArea = null;
-    for (const config of activeConfigs) {
+    // 2. Intentar con los selectores de fábrica para este dominio
+    const domainConfigs = getDomainDefaultConfigs();
+    if (domainConfigs && Array.isArray(domainConfigs)) {
+        for (const config of domainConfigs) {
+            try {
+                if (config && config.inputSelector) {
+                    const el = getVisibleElement(config.inputSelector);
+                    if (el) {
+                        inputArea = findActualInput(el);
+                        if (inputArea) return inputArea;
+                    }
+                }
+            } catch (e) {}
+        }
+    }
+
+    // 3. Intentar con el elemento activo en foco
+    if (document.activeElement) {
+        const act = document.activeElement;
+        if (
+            act.tagName === 'TEXTAREA' || 
+            act.tagName === 'INPUT' || 
+            act.isContentEditable || 
+            act.getAttribute('contenteditable') === 'true'
+        ) {
+            inputArea = findActualInput(act);
+            if (inputArea) return inputArea;
+        }
+    }
+
+    // 4. Intentar con selectores universales comunes de plataformas de IA
+    const commonSelectors = [
+        '#prompt-textarea',
+        'div.ProseMirror[contenteditable="true"]',
+        'rich-textarea div[contenteditable="true"]',
+        'div.ql-editor[contenteditable="true"]',
+        'textarea[data-id]',
+        'textarea[placeholder]',
+        'div[contenteditable="true"][data-placeholder]',
+        'div[contenteditable="true"]',
+        'textarea',
+        '[contenteditable="true"]'
+    ];
+
+    for (const sel of commonSelectors) {
         try {
-            rawInputArea = getVisibleElement(config.inputSelector);
-            if (rawInputArea) break;
-        } catch(e) {}
-    }
-
-    if (!rawInputArea) {
-        showToast("Error: No se encontró la caja de texto. Trata de reconfigurar la varita.", 4000);
-        return;
-    }
-    
-    let inputArea = findActualInput(rawInputArea);
-
-    let textToImprove = '';
-    if (inputArea) {
-        textToImprove = getTextFromInput(inputArea);
-    }
-
-    // Fallback maestro: si el selector no capturó texto, escaneamos TODA la página
-    // buscando cualquier input o contenteditable que tenga texto escrito.
-    if (!textToImprove || !textToImprove.trim()) {
-        const fallbacks = document.querySelectorAll('textarea, [contenteditable], input[type="text"]');
-        for (let el of fallbacks) {
-            let txt = '';
-            if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-                txt = el.value;
-            } else {
-                txt = el.innerText || el.textContent;
+            const el = getVisibleElement(sel);
+            if (el) {
+                inputArea = findActualInput(el);
+                if (inputArea) return inputArea;
             }
-            
+        } catch (e) {}
+    }
+
+    // 5. Escaneo por elementos visibles que tengan texto escrito
+    const allCandidates = document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], input[type="text"]');
+    for (const el of allCandidates) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+            const txt = getTextFromInput(el);
             if (txt && txt.trim()) {
-                inputArea = el; // Reasignamos la caja de texto al elemento correcto
-                textToImprove = txt;
-                break;
+                return findActualInput(el);
             }
         }
     }
+
+    // 6. Último recurso: primer input visible en pantalla
+    for (const el of allCandidates) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+            return findActualInput(el);
+        }
+    }
+
+    return null;
+}
+
+// ========== Main Handlers ==========
+
+async function handleWandClick() {
+    const inputArea = resolveInputTarget();
+
+    if (!inputArea) {
+        showToast("Error: No se encontró la caja de texto. Trata de reconfigurar la varita.", 4000);
+        return;
+    }
+
+    const textToImprove = getTextFromInput(inputArea);
 
     if (!textToImprove || !textToImprove.trim()) {
         showToast("Escribe algo en la caja de texto primero ✍️", 4000);
@@ -645,44 +1063,14 @@ async function handleWandClick() {
 }
 
 async function handleCompressClick() {
-    if (activeConfigs.length === 0) return;
+    const inputArea = resolveInputTarget();
 
-    let rawInputArea = null;
-    for (const config of activeConfigs) {
-        try {
-            rawInputArea = getVisibleElement(config.inputSelector);
-            if (rawInputArea) break;
-        } catch(e) {}
-    }
-
-    if (!rawInputArea) {
+    if (!inputArea) {
         showToast("Error: No se encontró la caja de texto. Trata de reconfigurar la varita.", 4000);
         return;
     }
-    
-    let inputArea = findActualInput(rawInputArea);
 
-    let textToImprove = '';
-    if (inputArea) {
-        textToImprove = getTextFromInput(inputArea);
-    }
-
-    if (!textToImprove || !textToImprove.trim()) {
-        const fallbacks = document.querySelectorAll('textarea, [contenteditable], input[type="text"]');
-        for (let el of fallbacks) {
-            let txt = '';
-            if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-                txt = el.value;
-            } else {
-                txt = el.innerText || el.textContent;
-            }
-            if (txt && txt.trim()) {
-                inputArea = el;
-                textToImprove = txt;
-                break;
-            }
-        }
-    }
+    const textToImprove = getTextFromInput(inputArea);
 
     if (!textToImprove || !textToImprove.trim()) {
         showToast("Escribe algo en la caja de texto primero ✍️", 4000);
@@ -713,6 +1101,7 @@ async function handleCompressClick() {
 
             if (response && response.success && response.improvedText) {
                 setTextToInput(inputArea, response.improvedText);
+                showToast("Prompt comprimido con éxito ✂️", 2500);
             }
         });
     } catch (err) {
@@ -750,6 +1139,9 @@ function injectWand(retryCount = 0) {
                 currentCompressWrapper = null;
                 currentWandButton = null;
                 currentStopButton = null;
+                currentThinkingBubble = null;
+                currentThinkingSpinner = null;
+                currentThinkingText = null;
             }
             return;
         }
@@ -845,12 +1237,14 @@ window.addEventListener('resize', () => {
         const inputArea = getVisibleElement(activeConfigs[0].inputSelector); // simplification
         if (inputArea) positionWand(currentMasterContainer, inputArea);
     }
+    positionThinkingBubble();
 });
 document.addEventListener('scroll', () => {
     if (activeConfigs.length > 0 && currentMasterContainer && currentMasterContainer.style.position === 'fixed') {
         const inputArea = getVisibleElement(activeConfigs[0].inputSelector);
         if (inputArea) positionWand(currentMasterContainer, inputArea);
     }
+    positionThinkingBubble();
 }, true);
 
 // Observe DOM for the text area appearing (e.g., SPAs like ChatGPT)
@@ -893,6 +1287,9 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
                     currentCompressWrapper = null;
                     currentWandButton = null;
                     currentStopButton = null;
+                    currentThinkingBubble = null;
+                    currentThinkingSpinner = null;
+                    currentThinkingText = null;
                 }
             }
         }
