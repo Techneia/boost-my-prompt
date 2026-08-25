@@ -123,6 +123,45 @@
     100% { transform: rotate(360deg); }
 }
 
+/* ===== Stop Button Wrapper ===== */
+.boost-my-prompt-wand-wrapper.stop-wrapper {
+    display: none;
+    animation: stopPopIn 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.boost-my-prompt-wand-wrapper.stop-wrapper.visible {
+    display: inline-flex !important;
+}
+
+@keyframes stopPopIn {
+    0% {
+        transform: scale(0.5);
+        opacity: 0;
+    }
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+.boost-my-prompt-stop-btn {
+    color: #ef4444 !important;
+    background: rgba(239, 68, 68, 0.12) !important;
+    border: 1px solid rgba(239, 68, 68, 0.3) !important;
+}
+
+.boost-my-prompt-stop-btn:hover {
+    background-color: rgba(239, 68, 68, 0.25) !important;
+    color: #dc2626 !important;
+    border-color: rgba(239, 68, 68, 0.6) !important;
+    transform: scale(1.1);
+}
+
+.boost-my-prompt-stop-btn:active {
+    transform: scale(0.92);
+}
+
+
 /* ===== Percentage Label (center overlay) ===== */
 .boost-my-prompt-pct-label {
     position: absolute;

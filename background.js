@@ -68,21 +68,35 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 });
 
 async function boostPromptWithAI(text, settings) {
+    let result = '';
     if (settings.provider === 'openai') {
-        return callOpenAI(text, settings);
+        result = await callOpenAI(text, settings);
     } else if (settings.provider === 'inception') {
-        return callInception(text, settings);
+        result = await callInception(text, settings);
     } else if (settings.provider === 'openrouter') {
-        return callOpenRouter(text, settings);
+        result = await callOpenRouter(text, settings);
     } else if (settings.provider === 'gemini') {
-        return callGemini(text, settings);
+        result = await callGemini(text, settings);
     } else if (settings.provider === 'anthropic') {
-        return callAnthropic(text, settings);
+        result = await callAnthropic(text, settings);
     } else if (settings.provider === 'ollama-local' || settings.provider === 'ollama-remote') {
-        return callOllama(text, settings);
+        result = await callOllama(text, settings);
     } else {
         throw new Error(`Unsupported provider selected: "${settings.provider}". Please refresh the page and make sure the extension is updated.`);
     }
+
+    // Safety guard output guardrail
+    const trimmed = result.trim();
+    if (
+        trimmed === 'User Safety: safe' ||
+        trimmed === '{"User Safety": "safe"}' ||
+        trimmed === '{"User Safety": safe}' ||
+        trimmed.toLowerCase() === 'user safety: safe'
+    ) {
+        throw new Error(`El modelo seleccionado devolvió una etiqueta de moderación ('User Safety: safe'). Asegúrate de elegir un modelo generativo de chat (ej. llama3.2, gpt-4o-mini, gemini-1.5-flash) en la configuración de la extensión y no un modelo de seguridad (Guard/Moderation).`);
+    }
+
+    return result;
 }
 
 async function callOllama(text, settings) {
@@ -103,7 +117,7 @@ async function callOllama(text, settings) {
     const endpoint = isV1 ? `${baseUrl}/chat/completions` : `${baseUrl}/api/chat`;
 
     const bodyData = {
-        model: settings.ollamaModel,
+        model: settings.ollamaModel || 'llama3.2',
         messages: [
             { role: 'system', content: settings.systemPrompt },
             { role: 'user', content: text }
@@ -163,7 +177,7 @@ async function callOpenAI(text, settings) {
             'Authorization': `Bearer ${settings.apiKey}`
         },
         body: JSON.stringify({
-            model: settings.ollamaModel || 'gpt-3.5-turbo',
+            model: settings.ollamaModel || 'gpt-4o-mini',
             messages: [
                 { role: 'system', content: settings.systemPrompt },
                 { role: 'user', content: text }
@@ -213,7 +227,7 @@ async function callOpenRouter(text, settings) {
             'X-Title': 'Boost my prompT' // Optional, for OpenRouter rankings
         },
         body: JSON.stringify({
-            model: settings.ollamaModel || 'openrouter/auto',
+            model: settings.ollamaModel || 'openai/gpt-4o-mini',
             messages: [
                 { role: 'system', content: settings.systemPrompt },
                 { role: 'user', content: text }
@@ -231,11 +245,21 @@ async function callOpenRouter(text, settings) {
 
 async function callGemini(text, settings) {
     let model = settings.ollamaModel || 'gemini-1.5-flash';
-    // The Gemini endpoint requires the format /models/model-name:generateContent
-    // Our dropdown saves just 'gemini-1.5-flash' because we stripped 'models/' in popup.js for cleaner UI.
-    // If it DOES NOT start with 'models/', we must not strip it, we must ensure it isn't duplicated in the URL string below.
     if (model.startsWith('models/')) {
         model = model.replace('models/', '');
+    }
+
+    const payload = {
+        contents: [{
+            role: 'user',
+            parts: [{ text: text }]
+        }]
+    };
+
+    if (settings.systemPrompt && settings.systemPrompt.trim()) {
+        payload.system_instruction = {
+            parts: [{ text: settings.systemPrompt }]
+        };
     }
 
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${settings.apiKey}`, {
@@ -243,11 +267,7 @@ async function callGemini(text, settings) {
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-            contents: [{
-                parts: [{ text: `${settings.systemPrompt}\n\nUser Prompt to improve:\n${text}` }]
-            }]
-        })
+        body: JSON.stringify(payload)
     });
 
     if (!response.ok) {
@@ -255,6 +275,9 @@ async function callGemini(text, settings) {
     }
 
     const data = await response.json();
+    if (!data.candidates || !data.candidates[0] || !data.candidates[0].content || !data.candidates[0].content.parts) {
+        throw new Error('Gemini did not return candidate text.');
+    }
     return data.candidates[0].content.parts[0].text.trim();
 }
 
@@ -268,7 +291,7 @@ async function callAnthropic(text, settings) {
             'anthropic-dangerous-direct-browser-access': 'true' // Since service workers are technically a browser context for Anthropic
         },
         body: JSON.stringify({
-            model: settings.ollamaModel || 'claude-3-haiku-20240307',
+            model: settings.ollamaModel || 'claude-3-5-haiku-20241022',
             max_tokens: 1024,
             system: settings.systemPrompt,
             messages: [

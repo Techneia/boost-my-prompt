@@ -21,6 +21,7 @@ boost-my-prompt/
 ├── .gitignore                         # Archivos ignorados por Git
 ├── .npmrc                             # Políticas estrictas de pnpm y motores
 ├── about.html                         # Página "About Us" informativa
+├── about.js                           # Script para about.html (cumplimiento CSP)
 ├── background.js                      # Service Worker MV3 (APIs IA + Compresión)
 ├── compression_logic_instructions.md  # Especificación del algoritmo de compresión
 ├── content.css                        # Estilos para Varita, Tijeras, Selector y Toasts

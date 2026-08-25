@@ -24,3 +24,8 @@
   3. Tokenización preservando separadores mediante expresiones regulares de captura `split(/([a-zA-Z]+)/)`.
   4. Filtrado de stopwords y mapeo de abreviaturas.
   5. Compactación de espacios múltiples.
+
+## 4. Política de Seguridad de Contenido (CSP en Manifest V3)
+- **Prohibición de Scripts Inline**: Manifest V3 prohíbe terminantemente etiquetas `<script>` inline o manejadores `onclick` en páginas de la extensión (`about.html`, `popup.html`).
+- **Solución:** Todo código JavaScript debe residir en archivos `.js` externos (ej. `about.js`, `popup.js`) enlazados mediante `<script src="..."></script>`.
+

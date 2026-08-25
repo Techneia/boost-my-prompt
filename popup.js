@@ -232,6 +232,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 modelsArray = (data.data || []).map(m => m.id);
             }
 
+            // Exclude non-generative, moderation and embedding models
+            modelsArray = modelsArray.filter(m => {
+                const lower = m.toLowerCase();
+                return !lower.includes('guard') &&
+                       !lower.includes('moderation') &&
+                       !lower.includes('embed') &&
+                       !lower.includes('whisper') &&
+                       !lower.includes('dall-e') &&
+                       !lower.includes('tts');
+            });
+
             if (modelsArray.length > 0) {
                 allModels = [...modelsArray];
                 modelsArray.forEach(modelId => {

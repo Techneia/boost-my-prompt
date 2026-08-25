@@ -195,8 +195,13 @@ function showToast(msg, ms = 4000) {
 
 let currentMasterContainer = null;
 let currentWandWrapper = null;
+let currentStopWrapper = null;
 let currentCompressWrapper = null;
 let currentWandButton = null;
+let currentStopButton = null;
+
+let activeRequestId = 0;
+let isRequestAborted = false;
 
 // --- Progress state ---
 let progressInterval = null;
@@ -209,7 +214,33 @@ let progressRingSvg = null;
 const RING_CIRCUMFERENCE = 2 * Math.PI * 15; // radius = 15
 
 const WAND_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wand-2"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>`;
+const STOP_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square"><rect width="16" height="16" x="4" y="4" rx="2.5"/></svg>`;
 const COMPRESS_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scissors"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>`;
+
+function showStopButton() {
+    if (currentStopWrapper) {
+        currentStopWrapper.classList.add('visible');
+    }
+}
+
+function hideStopButton() {
+    if (currentStopWrapper) {
+        currentStopWrapper.classList.remove('visible');
+    }
+}
+
+function handleStopClick(e) {
+    if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    isRequestAborted = true;
+    activeRequestId++;
+    cancelProgress();
+    if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
+    hideStopButton();
+    showToast("Generación detenida ⏹️", 3000);
+}
 
 // ========== Progress Ring Helpers ==========
 
@@ -388,7 +419,23 @@ function createWandButton() {
     wandWrapper.appendChild(label);
     currentWandWrapper = wandWrapper;
 
-    // Wrapper 2: Compress
+    // Wrapper 2: Stop Button (shown only when processing)
+    const stopWrapper = document.createElement('div');
+    stopWrapper.className = 'boost-my-prompt-wand-wrapper stop-wrapper';
+
+    const stopBtn = document.createElement('button');
+    stopBtn.className = 'boost-my-prompt-wand-btn boost-my-prompt-stop-btn';
+    stopBtn.innerHTML = STOP_ICON;
+    stopBtn.title = 'Detener generación / Stop ⏹️';
+    stopBtn.addEventListener('click', (e) => {
+        handleStopClick(e);
+    });
+
+    currentStopButton = stopBtn;
+    stopWrapper.appendChild(stopBtn);
+    currentStopWrapper = stopWrapper;
+
+    // Wrapper 3: Compress
     const compressWrapper = document.createElement('div');
     compressWrapper.className = 'boost-my-prompt-wand-wrapper compress-wrapper';
 
@@ -406,6 +453,7 @@ function createWandButton() {
     currentCompressWrapper = compressWrapper;
 
     masterContainer.appendChild(wandWrapper);
+    masterContainer.appendChild(stopWrapper);
     masterContainer.appendChild(compressWrapper);
 
     currentMasterContainer = masterContainer;
@@ -525,19 +573,32 @@ async function handleWandClick() {
         return;
     }
 
-    // Start loading + progress
+    // Start loading + progress + stop button
+    activeRequestId++;
+    const currentReqId = activeRequestId;
+    isRequestAborted = false;
+
     if (currentWandWrapper) currentWandWrapper.classList.add('loading');
     startProgress();
+    showStopButton();
 
     try {
         if (!chrome.runtime || !chrome.runtime.sendMessage) {
             cancelProgress();
+            hideStopButton();
             if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
             alert('Boost my prompT was updated. Please refresh THIS page to use the new version.');
             return;
         }
 
         chrome.runtime.sendMessage({ action: 'boostPrompt', text: textToImprove }, (response) => {
+            if (currentReqId !== activeRequestId || isRequestAborted) {
+                // Request was canceled by user, do nothing
+                return;
+            }
+
+            hideStopButton();
+
             if (chrome.runtime.lastError) {
                 cancelProgress();
                 if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
@@ -560,6 +621,7 @@ async function handleWandClick() {
             if (response && response.success && response.improvedText) {
                 // Complete progress animation, then set text
                 completeProgress(() => {
+                    if (currentReqId !== activeRequestId || isRequestAborted) return;
                     if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
                     setTextToInput(inputArea, response.improvedText);
                 });
@@ -569,6 +631,8 @@ async function handleWandClick() {
             }
         });
     } catch (err) {
+        if (currentReqId !== activeRequestId || isRequestAborted) return;
+        hideStopButton();
         cancelProgress();
         if (currentWandWrapper) currentWandWrapper.classList.remove('loading');
         if (err.message && err.message.includes('Extension context invalidated')) {
@@ -682,8 +746,10 @@ function injectWand(retryCount = 0) {
                 currentMasterContainer.parentElement.removeChild(currentMasterContainer);
                 currentMasterContainer = null;
                 currentWandWrapper = null;
+                currentStopWrapper = null;
                 currentCompressWrapper = null;
                 currentWandButton = null;
+                currentStopButton = null;
             }
             return;
         }
@@ -823,8 +889,10 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
                     currentMasterContainer.parentElement.removeChild(currentMasterContainer);
                     currentMasterContainer = null;
                     currentWandWrapper = null;
+                    currentStopWrapper = null;
                     currentCompressWrapper = null;
                     currentWandButton = null;
+                    currentStopButton = null;
                 }
             }
         }
